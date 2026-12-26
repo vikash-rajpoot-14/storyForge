@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "react-oidc-context";
 
-const API = "http://localhost:8001";
+const API = import.meta.env.VITE_API_URL;
 
 async function post(path, body, token) {
   const response = await fetch(API + path, {

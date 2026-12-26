@@ -6,9 +6,9 @@ import "./index.css";
 import { AuthProvider } from "react-oidc-context";
 
 const cognitoAuthConfig = {
-  authority: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_QrwbyLorH",
-  client_id: "3p372teectemts0ats8mnr9o83",
-  redirect_uri: "http://localhost:5173",
+  authority: import.meta.env.VITE_COGNITO_AUTHORITY,
+  client_id: import.meta.env.VITE_COGNITO_CLIENT_ID,
+  redirect_uri: import.meta.env.VITE_REDIRECT_URI,
   response_type: "code",
   scope: "phone openid email",
   // After login, remove ?code=...&state=... from the URL so a refresh doesn't

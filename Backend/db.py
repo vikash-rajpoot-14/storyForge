@@ -3,7 +3,9 @@ from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.orm import Mapped, mapped_column
 from pgvector.sqlalchemy import Vector
 
-engine = create_engine("postgresql+psycopg://storyforge:localdev@localhost:5433/storyforge")
+from config import DATABASE_URL
+
+engine = create_engine(DATABASE_URL)
 
 class Base(DeclarativeBase):
     pass

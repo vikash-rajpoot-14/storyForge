@@ -2,13 +2,11 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-# These match the values in Frontend/src/main.jsx. They are public IDs, not secrets.
-ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_QrwbyLorH"
-CLIENT_ID = "3p372teectemts0ats8mnr9o83"
+from config import COGNITO_CLIENT_ID, COGNITO_ISSUER
 
 # Cognito signs tokens with a private key and publishes the matching public keys here.
 # The client downloads them when first needed and caches them.
-jwks = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json")
+jwks = jwt.PyJWKClient(f"{COGNITO_ISSUER}/.well-known/jwks.json")
 
 # Reads the "Authorization: Bearer <token>" header.
 bearer = HTTPBearer(auto_error=False)
@@ -36,7 +34,7 @@ def current_user(
             token,
             key.key,
             algorithms=["RS256"],
-            issuer=ISSUER,
+            issuer=COGNITO_ISSUER,
             options={"require": ["exp", "iss", "sub"]},
         )
     except jwt.PyJWKClientConnectionError:
@@ -46,7 +44,7 @@ def current_user(
         raise unauthorized()
 
     # Cognito access tokens have no "aud", so check these two claims ourselves.
-    if claims.get("token_use") != "access" or claims.get("client_id") != CLIENT_ID:
+    if claims.get("token_use") != "access" or claims.get("client_id") != COGNITO_CLIENT_ID:
         raise unauthorized()
 
     return claims["sub"]

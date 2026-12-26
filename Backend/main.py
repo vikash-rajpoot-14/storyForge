@@ -1,11 +1,11 @@
 from fastapi import Depends, FastAPI, HTTPException
 from openai import OpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 from collections.abc import Iterator
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
-import re
 from auth import current_user
+from config import FRONTEND_ORIGIN, MODEL_API_KEY, MODEL_BASE_URL, MODEL_NAME
 from db import Base, engine, Script
 from sqlalchemy.orm import Session
 from sentence_transformers import SentenceTransformer
@@ -15,10 +15,8 @@ app = FastAPI()
 Base.metadata.create_all(engine)
 
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="local")
+client = OpenAI(base_url=MODEL_BASE_URL, api_key=MODEL_API_KEY)
 embedder = SentenceTransformer("all-MiniLM-L6-v2")
-
-MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 
 # What each channel is about. This moves to Postgres later.
 CHANNELS = {
@@ -36,23 +34,39 @@ class ScriptRequest(BaseModel):
     idea:str
 
 
-def ask_model(system: str, prompt: str) -> str:
-    """The only place that talks to the model. Swap this for Bedrock later."""
+# The shape the model must reply in for /ideas.
+class Idea(BaseModel):
+    title: str
+    story: str
+
+
+class IdeaList(BaseModel):
+    ideas: list[Idea] = Field(min_length=5, max_length=5)
+
+
+def ask_model[T: BaseModel](system: str, prompt: str, shape: type[T]) -> T:
+    """Ask for a reply in a fixed JSON shape. Swap this for Bedrock later."""
     response = client.chat.completions.create(
-        model=MODEL,
+        model=MODEL_NAME,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": prompt},
         ],
-        max_tokens=400,
+        max_tokens=1000,
+        # vLLM only lets the model write text that fits this JSON schema.
+        response_format={
+            "type": "json_schema",
+            "json_schema": {"name": shape.__name__, "schema": shape.model_json_schema()},
+        },
     )
-    return response.choices[0].message.content
+    # Raises ValidationError if the reply was cut off before the JSON was finished.
+    return shape.model_validate_json(response.choices[0].message.content or "")
 
 
 def stream_model(system: str, prompt: str) -> Iterator[str]:
     """The only place that talks to the model. Swap this for Bedrock later."""
     response = client.chat.completions.create(
-        model=MODEL,
+        model=MODEL_NAME,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": prompt},
@@ -68,7 +82,7 @@ def stream_model(system: str, prompt: str) -> Iterator[str]:
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[FRONTEND_ORIGIN],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -93,14 +107,15 @@ def get_ideas(request: IdeaRequest):
 
     system = f"You suggest story ideas for a YouTube channel. About the channel: {description}"
     prompt = (
-        "Give me 5 new story ideas as a numbered list. "
-        "Put each idea on one line, like this:\n"
-        "1. Title: one sentence about the story"
+        "Give me 5 new, different story ideas. For each one, give a short title "
+        "and one sentence saying what happens in the story."
     )
-    text = ask_model(system, prompt)
+    try:
+        reply = ask_model(system, prompt, IdeaList)
+    except ValidationError:
+        raise HTTPException(status_code=502, detail="The model gave a bad reply. Try again.")
 
-    # Keep only the numbered lines, without the number
-    ideas = re.findall(r"^\s*\d+[.)]\s*(.+)$", text, flags=re.MULTILINE)
+    ideas = [f"{idea.title}: {idea.story}" for idea in reply.ideas]
 
     with Session(engine) as session:
         ideas = [i for i in ideas if not is_repeat(request.channel, i, session)]
