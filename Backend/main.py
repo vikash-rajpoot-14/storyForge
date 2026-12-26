@@ -1,10 +1,11 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from openai import OpenAI
 from pydantic import BaseModel
 from collections.abc import Iterator
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 import re
+from auth import current_user
 from db import Base, engine, Script
 from sqlalchemy.orm import Session
 from sentence_transformers import SentenceTransformer
@@ -84,7 +85,7 @@ def is_repeat(channel, idea, session):
     print(idea, distance)
     return distance is not None and distance < 0.2
 
-@app.post("/ideas")
+@app.post("/ideas", dependencies=[Depends(current_user)])
 def get_ideas(request: IdeaRequest):
     description = CHANNELS.get(request.channel)
     if description is None:
@@ -106,7 +107,7 @@ def get_ideas(request: IdeaRequest):
 
     return {"ideas": ideas}
 
-@app.post("/script")
+@app.post("/script", dependencies=[Depends(current_user)])
 def get_script(request:ScriptRequest):
     description = CHANNELS.get(request.channel)
     if description is None:

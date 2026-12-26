@@ -3,12 +3,16 @@ import { useAuth } from "react-oidc-context";
 
 const API = "http://localhost:8001";
 
-async function post(path, body) {
+async function post(path, body, token) {
   const response = await fetch(API + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
     body: JSON.stringify(body),
   });
+  if (response.status === 401) throw new Error("Your login has expired. Sign out and sign in again.");
   if (!response.ok) throw new Error(`Server returned ${response.status}`);
   return response;
 }
@@ -28,7 +32,7 @@ export default function App() {
     setSelected("");
     setScript("");
     try {
-      const response = await post("/ideas", { channel });
+      const response = await post("/ideas", { channel }, auth.user?.access_token);
       const data = await response.json();
       setIdeas(data.ideas);
       if (data.ideas.length === 0) setError("No ideas came back. Try again.");
@@ -45,7 +49,7 @@ export default function App() {
     setSelected(idea);
     setScript("");
     try {
-      const response = await post("/script", { channel, idea });
+      const response = await post("/script", { channel, idea }, auth.user?.access_token);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       while (true) {
